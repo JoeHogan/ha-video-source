@@ -1,4 +1,4 @@
-import { getAccessToken } from "./refreshToken.js?v=7";
+import { getAccessToken } from "./refreshToken.js?v=8";
 
 const unquoteCredential = (v) => (
     JSON.parse(`"${v}"`)

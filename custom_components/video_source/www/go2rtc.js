@@ -14,7 +14,7 @@
 // This class exposes the same interface as WHEPClient (webrtc_v2.js), plus two-way audio
 // (startTwoWayAudio / stopTwoWayAudio).
 
-import { getAccessToken } from "./refreshToken.js?v=7";
+import { getAccessToken } from "./refreshToken.js?v=8";
 
 const getHassConnection = () => {
     const hc = window.hassConnection || window.parent?.hassConnection;
@@ -371,25 +371,34 @@ class HttpSignaling {
 
     async getRtcConfig() {
         if (this.iceServers === null) {
-            try {
-                const token = await getAccessToken();
-                const res = await fetch(`${this.baseUrl}/api/config`, {
-                    method: 'GET',
-                    headers: {
-                        "Authorization": `Bearer ${token}`,
-                    },
-                });
-                if (res.ok) {
-                    const yamlText = await res.text();
-                    this.iceServers = parseIceServersFromYaml(yamlText);
-                } else {
-                    console.warn(`go2rtc: unable to fetch /api/config (HTTP ${res.status})`);
-                    this.iceServers = [];
-                }
-            } catch (e) {
-                console.warn(`go2rtc: error fetching /api/config: ${e?.message || e}`);
-                this.iceServers = [];
+            const root = window.parent || window;
+            root._videoSourceIceServersCache ??= new Map();
+            if (!root._videoSourceIceServersCache.has(this.baseUrl)) {
+                const promise = (async () => {
+                    try {
+                        const token = await getAccessToken();
+                        const res = await fetch(`${this.baseUrl}/api/config`, {
+                            method: 'GET',
+                            headers: {
+                                "Authorization": `Bearer ${token}`,
+                            },
+                        });
+                        if (res.ok) {
+                            const yamlText = await res.text();
+                            return parseIceServersFromYaml(yamlText);
+                        }
+                        console.warn(`go2rtc: unable to fetch /api/config (HTTP ${res.status})`);
+                        root._videoSourceIceServersCache.delete(this.baseUrl);
+                        return [];
+                    } catch (e) {
+                        console.warn(`go2rtc: error fetching /api/config: ${e?.message || e}`);
+                        root._videoSourceIceServersCache.delete(this.baseUrl);
+                        return [];
+                    }
+                })();
+                root._videoSourceIceServersCache.set(this.baseUrl, promise);
             }
+            this.iceServers = await root._videoSourceIceServersCache.get(this.baseUrl);
         }
         return {
             configuration: this.iceServers.length ? { iceServers: this.iceServers } : {},

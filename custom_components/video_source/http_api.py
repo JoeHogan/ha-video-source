@@ -2,6 +2,7 @@ from http import HTTPStatus
 
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from aiohttp import web, hdrs
 from .const import (
     DOMAIN,
@@ -168,14 +169,16 @@ async def async_register_http(hass: HomeAssistant) -> None:
         except Exception:
             body = None
 
-        # Proxy the request to the backend service
-        async with aiohttp.ClientSession() as session:
+        # Proxy the request to the backend service using HA's shared client session
+        session = async_get_clientsession(hass)
+        try:
             async with session.request(
                 method=request.method,
                 url=target_url,
                 headers=headers,
                 params=params,
                 data=body,
+                timeout=aiohttp.ClientTimeout(total=15),
             ) as resp:
                 response_body = await resp.read()
 
@@ -201,6 +204,10 @@ async def async_register_http(hass: HomeAssistant) -> None:
                     status=resp.status,
                     headers=response_headers,
                 )
+        except aiohttp.ClientError as err:
+            return web.json_response({"error": str(err)}, status=502)
+        except TimeoutError:
+            return web.json_response({"error": "Upstream request timed out"}, status=504)
 
     hass.http.register_view(VideoSourceEntryInfoView(hass))
 
