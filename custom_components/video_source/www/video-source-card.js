@@ -22,8 +22,12 @@ class VideoSourceCard extends LitElement {
         this.mute = true;
         this.talking = false;
         this.twoWayAudioSupported = false;
-        this.iframe = document.createElement('iframe');
-        this.iframe.allow = 'microphone; autoplay';
+        this.iframe = null;
+        this.previewImage = document.createElement('img');
+        this.previewImage.className = 'preview-image';
+        this.previewTimer = null;
+        this.previewGeneration = 0;
+        this.playingImagePreview = false;
         this.ongoingEvents = [];
         this.dismissedEvents = new Set();
         this.offDebounceTimers = new Map();
@@ -126,7 +130,7 @@ class VideoSourceCard extends LitElement {
 
                         </div>
 
-                        ${this.iframe}
+                        ${this.shouldUseIframe() ? this.ensureIframe() : this.previewImage}
 
                     </div>
 
@@ -244,7 +248,145 @@ class VideoSourceCard extends LitElement {
         return false;
     }
 
+    shouldUseIframe() {
+        return !this.config?.preview || this.fullscreen;
+    }
+
+    ensureIframe() {
+        if (!this.iframe) {
+            const iframe = document.createElement('iframe');
+            iframe.allow = 'microphone; autoplay';
+            iframe.onload = () => {
+                if (this.iframe !== iframe) return;
+                const key = this.fullScreenAutoToggled ? 'autofullscreen' : 'fullscreen';
+                this.postMessage(key, this.fullscreen);
+                this.postMessage('mute', this.mute);
+            };
+            iframe.src = `/video_source/video.html${this.configToQs({ preview: false })}`;
+            this.iframe = iframe;
+        }
+        return this.iframe;
+    }
+
+    destroyIframe() {
+        if (!this.iframe) return;
+        const iframe = this.iframe;
+        this.iframe = null;
+        try {
+            iframe.contentWindow?.postMessage({ key: 'stop', value: true }, window.location.origin);
+        } catch (_) { /* ignore */ }
+        iframe.onload = null;
+        try {
+            iframe.src = 'about:blank';
+            iframe.remove();
+        } catch (_) { /* ignore */ }
+    }
+
+    async getAccessToken() {
+        const auth = this.hass?.auth;
+        if (auth) {
+            try {
+                if (auth.expired) {
+                    if (!auth._refreshPromise) {
+                        auth._refreshPromise = Promise.resolve(auth.refreshAccessToken()).finally(() => {
+                            auth._refreshPromise = null;
+                        });
+                    }
+                    await auth._refreshPromise;
+                }
+                const token = auth.accessToken || auth.data?.access_token;
+                if (token) return token;
+            } catch (err) {
+                console.warn(`video-source-card: unable to refresh token: ${err}`);
+            }
+        }
+        const hc = window.hassConnection;
+        if (hc) {
+            try {
+                const conn = await hc;
+                return conn?.auth?.accessToken || conn?.auth?.data?.access_token || '';
+            } catch (_) { /* ignore */ }
+        }
+        return '';
+    }
+
+    stopPreviewLoop() {
+        this.playingImagePreview = false;
+        this.previewGeneration++;
+        if (this.previewTimer) {
+            clearTimeout(this.previewTimer);
+            this.previewTimer = null;
+        }
+        if (this.previewImage) {
+            this.previewImage.onload = null;
+            this.previewImage.onerror = null;
+            this.previewImage.removeAttribute('src');
+        }
+    }
+
+    startPreviewLoop() {
+        if (!this.config?.preview || this.fullscreen || this.playingImagePreview || !this.isConnected) {
+            return;
+        }
+        this.playingImagePreview = true;
+        const gen = ++this.previewGeneration;
+        const interval = this.config.previewInterval || 3000;
+
+        const scheduleNext = (delay) => {
+            if (!this.playingImagePreview || this.fullscreen || gen !== this.previewGeneration || !this.isConnected) {
+                return;
+            }
+            if (this.previewTimer) {
+                clearTimeout(this.previewTimer);
+            }
+            this.previewTimer = setTimeout(loadFrame, delay);
+        };
+
+        const loadFrame = async () => {
+            this.previewTimer = null;
+            if (!this.playingImagePreview || this.fullscreen || gen !== this.previewGeneration || !this.isConnected) {
+                return;
+            }
+            const otherFullscreen = activeFullscreenCards.size > 0 && !activeFullscreenCards.has(this);
+            if (otherFullscreen || document.hidden) {
+                scheduleNext(interval);
+                return;
+            }
+            const token = await this.getAccessToken();
+            if (!this.playingImagePreview || this.fullscreen || gen !== this.previewGeneration || !this.isConnected) {
+                return;
+            }
+            if (!token) {
+                scheduleNext(500);
+                return;
+            }
+            const entryId = encodeURIComponent(this.config.entry_id || 'default');
+            const resource = encodeURIComponent(this.config.resource);
+            let settled = false;
+            let safetyTimer = null;
+            const done = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(safetyTimer);
+                if (this.previewImage) {
+                    this.previewImage.onload = null;
+                    this.previewImage.onerror = null;
+                }
+                scheduleNext(interval);
+            };
+            safetyTimer = setTimeout(done, 10000);
+            this.previewImage.onload = done;
+            this.previewImage.onerror = done;
+            this.previewImage.src = `/api/ha-video-source/${entryId}/img/${resource}.jpg?token=${token}&time=${new Date().toISOString()}`;
+        };
+
+        scheduleNext(0);
+    }
+
     postMessage(key, value, attempt = 0) {
+        if (!this.iframe) {
+            return;
+        }
         if (!this.iframe.contentWindow) {
             if (attempt < 3) {
                 setTimeout(() => this.postMessage(key, value, attempt + 1), 500);
@@ -259,11 +401,19 @@ class VideoSourceCard extends LitElement {
         e?.stopPropagation();
         this.fullscreen = this.fullscreen ? false : true;
         const wasAutoToggled = this.fullScreenAutoToggled;
+        const key = (this.fullScreenAutoToggled || (wasAutoToggled && !e) || !e) ? 'autofullscreen' : 'fullscreen';
         if (this.fullscreen) {
             activeFullscreenCards.add(this);
             if (e) {
                 this.mute = false;
                 this.fullScreenAutoToggled = false;
+            }
+            if (this.config?.preview) {
+                this.stopPreviewLoop();
+                this.ensureIframe();
+            } else {
+                this.postMessage(key, true);
+                this.postMessage('mute', this.mute);
             }
         } else {
             activeFullscreenCards.delete(this);
@@ -277,11 +427,15 @@ class VideoSourceCard extends LitElement {
                 event.show = false;
                 this.dismissedEvents.add(event.entity); // remember user dismissed this event
             });
+            if (this.config?.preview) {
+                this.destroyIframe();
+                this.startPreviewLoop();
+            } else {
+                this.postMessage(key, false);
+                this.postMessage('mute', true);
+            }
         }
         window.dispatchEvent(new CustomEvent('video-source-fullscreen-change'));
-        const key = (this.fullScreenAutoToggled || (wasAutoToggled && !e) || !e) ? 'autofullscreen' : 'fullscreen';
-        this.postMessage(key, this.fullscreen);
-        this.postMessage('mute', this.mute);
         this.requestUpdate();
     }
 
@@ -311,7 +465,7 @@ class VideoSourceCard extends LitElement {
 
     // Messages sent back from the video iframe (capabilities, two-way audio failures).
     onIframeMessage = (e) => {
-        if (e.source !== this.iframe.contentWindow || e.origin !== window.location.origin) {
+        if (!this.iframe || e.source !== this.iframe.contentWindow || e.origin !== window.location.origin) {
             return;
         }
         if (e.data?.key === 'capabilities') {
@@ -337,13 +491,27 @@ class VideoSourceCard extends LitElement {
 
     onFullscreenChange = () => {
         const otherFullscreen = activeFullscreenCards.size > 0 && !activeFullscreenCards.has(this);
-        this.postMessage('background_paused', otherFullscreen);
+        if (this.config?.preview) {
+            if (!otherFullscreen && !this.fullscreen && this.playingImagePreview) {
+                this.stopPreviewLoop();
+                this.startPreviewLoop();
+            }
+        } else {
+            this.postMessage('background_paused', otherFullscreen);
+        }
     };
 
     connectedCallback() {
         super.connectedCallback();
         window.addEventListener('message', this.onIframeMessage);
         window.addEventListener('video-source-fullscreen-change', this.onFullscreenChange);
+        if (this.hasUpdated) {
+            if (this.shouldUseIframe()) {
+                this.ensureIframe();
+            } else {
+                this.startPreviewLoop();
+            }
+        }
     }
 
     disconnectedCallback() {
@@ -356,6 +524,8 @@ class VideoSourceCard extends LitElement {
             this.talking = false;
             this.postMessage('two_way_audio', false);
         }
+        this.stopPreviewLoop();
+        this.destroyIframe();
         super.disconnectedCallback();
     }
 
@@ -402,18 +572,17 @@ class VideoSourceCard extends LitElement {
     }
 
     firstUpdated() {
-        this.iframe.onload = () => {
-            const key = this.fullScreenAutoToggled ? 'autofullscreen' : 'fullscreen';
-            this.postMessage(key, this.fullscreen);
-            this.postMessage('mute', this.mute);
-            this.onFullscreenChange();
-        };
-        this.iframe.src = `/video_source/video.html${this.configToQs()}`;
+        if (this.shouldUseIframe()) {
+            this.ensureIframe();
+        } else {
+            this.startPreviewLoop();
+        }
     }
 
-    configToQs() {
-        const tag = new URL(import.meta.url).searchParams.get('hacstag') || '9';
-        return `?v=${encodeURIComponent(tag)}&config=${btoa(JSON.stringify(this.config || {}))}`;
+    configToQs(overrides = {}) {
+        const tag = new URL(import.meta.url).searchParams.get('hacstag') || '10';
+        const cfg = { ...(this.config || {}), ...overrides };
+        return `?v=${encodeURIComponent(tag)}&config=${btoa(JSON.stringify(cfg))}`;
     }
 
     setConfig(config) {
@@ -591,11 +760,19 @@ class VideoSourceCard extends LitElement {
         h3 {
             margin: 0;
         }
-        iframe {
+        iframe,
+        .preview-image {
             width: 100%;
             height: 100%;
+            max-width: 100%;
+            max-height: 100%;
             border: none;
+            display: block;
             pointer-events: none;
+        }
+        .preview-image:not([src]),
+        .preview-image[src=""] {
+            display: none;
         }
         @-webkit-keyframes activity {
             from, to {

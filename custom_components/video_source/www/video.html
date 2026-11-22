@@ -439,6 +439,9 @@
                     controls.toggleTwoWayAudio(value || false);
                 } else if (key === 'background_paused') {
                     controls.setBackgroundPaused(value || false);
+                } else if (key === 'stop') {
+                    controls.stopImagePreview();
+                    controls.stopStream();
                 }
             };
         });
