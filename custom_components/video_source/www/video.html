@@ -26,28 +26,14 @@
             align-self: center;
         }
 
-        body.sleep #video,
         body.preview #video {
             display: none;
         }
 
         body.fullscreen #video,
-        body.fullscreen.sleep #video,
         body.fullscreen.preview #video {
             display: block;
             align-self: unset;
-        }
-
-        #canvas {
-            display: none;
-            width: 100%;
-            height: 100%;
-            max-width: 100%;
-            max-height: 100%;
-        }
-
-        body.sleep #canvas {
-            display: block;
         }
 
         #image {
@@ -62,8 +48,6 @@
             display: block;
         }
 
-        body.fullscreen #canvas,
-        body.preview #canvas,
         body.fullscreen #image,
         #image[src=""] {
             display: none;
@@ -99,9 +83,9 @@
     </style>
     <script type="module">
 
-        import { getAccessToken } from "./refreshToken.js?v=8";
-        import { WHEPClient } from "./webrtc_v2.js?v=8";
-        import { Go2RtcClient } from "./go2rtc.js?v=8";
+        import { getAccessToken } from "./refreshToken.js?v=9";
+        import { WHEPClient } from "./webrtc_v2.js?v=9";
+        import { Go2RtcClient } from "./go2rtc.js?v=9";
 
         class VideoControls {
             constructor() {
@@ -113,10 +97,7 @@
                 this.previewGeneration = 0;
                 this.config = this.getConfig();
                 this.container = document.getElementById('body');
-                this.container.classList.add(this.config.orientation || 'horizontal')
-                if (this.config.allowSleep) {
-                    this.container.classList.add('sleep')
-                }
+                this.container.classList.add(this.config.orientation || 'horizontal');
                 this.video = document.createElement("video");
                 this.video.setAttribute("id", "video");
                 this.video.controls = false;
@@ -131,12 +112,6 @@
                 this.image = document.createElement('img');
                 this.image.setAttribute("id", "image");
                 document.body.appendChild(this.video);
-                if (this.config.allowSleep) {
-                    this.canvas = document.createElement('canvas');
-                    this.canvas.setAttribute("id", "canvas");
-                    this.ctx = this.canvas.getContext("2d");
-                    document.body.appendChild(this.canvas);
-                }
                 document.body.appendChild(this.image);
                 this.init();
             }
@@ -362,8 +337,6 @@
                     if (this.config.preview) {
                         this.stopStream();
                         this.playImagePreview();
-                    } else {
-                        this.playVideoPreview();
                     }
                 } else {
                     this.stopImagePreview();
@@ -379,30 +352,6 @@
                 if (wasPaused && !this.backgroundPaused && this.playingImagePreview && !this.fullscreen) {
                     this.stopImagePreview();
                     this.playImagePreview();
-                }
-            }
-
-            playVideoPreview() {
-                if (this.config.allowSleep && !this.playingVideoPreview) {
-                    this.playingVideoPreview = true;
-                    const fps = this.config.fps ? Math.max(Math.min(parseInt(this.config.fps), 60), 1) : 10;
-                    const step = (delay) => {
-                        setTimeout(() => {
-                            if (this.ctx && this.video) {
-                                if (this.isPlaying()) {
-                                    this.ctx.drawImage(this.video, 0, 0, this.canvas.width, this.canvas.height);
-                                } else {
-                                    this.play();
-                                }
-                            }
-                            if (!this.fullscreen) {
-                                requestAnimationFrame(() => step(1000 / fps));
-                            } else {
-                                this.playingVideoPreview = false;
-                            }
-                        }, delay || 0);
-                    }
-                    requestAnimationFrame(() => step());
                 }
             }
 

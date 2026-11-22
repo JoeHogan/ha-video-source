@@ -17,7 +17,7 @@ class VideoSourceCard extends LitElement {
 
     constructor() {
         super();
-        this._hass = null;
+        this._forceUpdate = false;
         this.fullscreen = false;
         this.mute = true;
         this.talking = false;
@@ -31,28 +31,36 @@ class VideoSourceCard extends LitElement {
 
     static get properties() {
         return {
+            hass: {},
             config: {},
         };
     }
 
-    get hass() {
-        return this._hass;
+    requestUpdate(name, oldValue, options) {
+        if (name === undefined) {
+            this._forceUpdate = true;
+        }
+        return super.requestUpdate(name, oldValue, options);
     }
 
-    set hass(value) {
-        const oldHass = this._hass;
-        this._hass = value;
-        if (!oldHass) {
-            this.requestUpdate();
-            return;
+    shouldUpdate(changedProps) {
+        if (this._forceUpdate) {
+            this._forceUpdate = false;
+            return true;
         }
-        const entities = this.getWatchedEntities();
-        for (const entityId of entities) {
-            if (oldHass.states?.[entityId]?.state !== value?.states?.[entityId]?.state) {
-                this.requestUpdate();
-                return;
+        if (changedProps.size !== 1 || !changedProps.has('hass')) {
+            return true;
+        }
+        const oldHass = changedProps.get('hass');
+        if (!oldHass || !this.hass) {
+            return true;
+        }
+        for (const entityId of this.getWatchedEntities()) {
+            if (oldHass.states?.[entityId]?.state !== this.hass.states?.[entityId]?.state) {
+                return true;
             }
         }
+        return false;
     }
 
     getWatchedEntities() {
@@ -404,7 +412,7 @@ class VideoSourceCard extends LitElement {
     }
 
     configToQs() {
-        const tag = new URL(import.meta.url).searchParams.get('hacstag') || '8';
+        const tag = new URL(import.meta.url).searchParams.get('hacstag') || '9';
         return `?v=${encodeURIComponent(tag)}&config=${btoa(JSON.stringify(this.config || {}))}`;
     }
 

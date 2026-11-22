@@ -14,7 +14,7 @@
 // This class exposes the same interface as WHEPClient (webrtc_v2.js), plus two-way audio
 // (startTwoWayAudio / stopTwoWayAudio).
 
-import { getAccessToken } from "./refreshToken.js?v=8";
+import { getAccessToken } from "./refreshToken.js?v=9";
 
 const getHassConnection = () => {
     const hc = window.hassConnection || window.parent?.hassConnection;
