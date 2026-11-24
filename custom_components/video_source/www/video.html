@@ -411,7 +411,11 @@
                         };
                         this.image.onload = done;
                         this.image.onerror = done;
-                        this.image.src = `/api/ha-video-source/${this.config.entry_id || 'default'}/img/${this.config.resource}.jpg?token=${access_token}&time=${new Date().toISOString()}`;
+                        const entryId = encodeURIComponent(this.config.entry_id || 'default');
+                        const imageFile = this.config.image_name
+                            ? encodeURIComponent(this.config.image_name)
+                            : `${encodeURIComponent(this.config.resource)}.jpg`;
+                        this.image.src = `/api/ha-video-source/${entryId}/img/${imageFile}?token=${access_token}&time=${new Date().toISOString()}`;
                     } else {
                         scheduleNext(this.config.previewInterval || 3000);
                     }

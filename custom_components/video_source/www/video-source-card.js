@@ -361,7 +361,9 @@ class VideoSourceCard extends LitElement {
                 return;
             }
             const entryId = encodeURIComponent(this.config.entry_id || 'default');
-            const resource = encodeURIComponent(this.config.resource);
+            const imageFile = this.config.image_name
+                ? encodeURIComponent(this.config.image_name)
+                : `${encodeURIComponent(this.config.resource)}.jpg`;
             let settled = false;
             let safetyTimer = null;
             const done = () => {
@@ -377,7 +379,7 @@ class VideoSourceCard extends LitElement {
             safetyTimer = setTimeout(done, 10000);
             this.previewImage.onload = done;
             this.previewImage.onerror = done;
-            this.previewImage.src = `/api/ha-video-source/${entryId}/img/${resource}.jpg?token=${token}&time=${new Date().toISOString()}`;
+            this.previewImage.src = `/api/ha-video-source/${entryId}/img/${imageFile}?token=${token}&time=${new Date().toISOString()}`;
         };
 
         scheduleNext(0);
@@ -580,7 +582,7 @@ class VideoSourceCard extends LitElement {
     }
 
     configToQs(overrides = {}) {
-        const tag = new URL(import.meta.url).searchParams.get('hacstag') || '10';
+        const tag = new URL(import.meta.url).searchParams.get('hacstag') || '11';
         const cfg = { ...(this.config || {}), ...overrides };
         return `?v=${encodeURIComponent(tag)}&config=${btoa(JSON.stringify(cfg))}`;
     }
