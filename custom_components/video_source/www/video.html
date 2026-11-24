@@ -26,31 +26,9 @@
             align-self: center;
         }
 
-        body.preview #video {
-            display: none;
-        }
-
-        body.fullscreen #video,
-        body.fullscreen.preview #video {
+        body.fullscreen #video {
             display: block;
             align-self: unset;
-        }
-
-        #image {
-            display: none;
-            width: 100%;
-            height: 100%;
-            max-width: 100%;
-            max-height: 100%;
-        }
-
-        body.preview #image {
-            display: block;
-        }
-
-        body.fullscreen #image,
-        #image[src=""] {
-            display: none;
         }
 
         #loading {
@@ -92,9 +70,6 @@
                 this.loading = true;
                 this.fullscreen = false;
                 this.initialized = false;
-                this.backgroundPaused = false;
-                this.previewTimer = null;
-                this.previewGeneration = 0;
                 this.config = this.getConfig();
                 this.container = document.getElementById('body');
                 this.container.classList.add(this.config.orientation || 'horizontal');
@@ -105,14 +80,11 @@
                 this.video.autoplay = true;
                 this.video.playsInline = true;
                 this.video.onpause = () => {
-                    if (!this.playingImagePreview && this.video?.srcObject) {
+                    if (this.video?.srcObject) {
                         this.play();
                     }
                 };
-                this.image = document.createElement('img');
-                this.image.setAttribute("id", "image");
                 document.body.appendChild(this.video);
-                document.body.appendChild(this.image);
                 this.init();
             }
 
@@ -158,9 +130,6 @@
                 this.config.entry_id = entry.entry_id;
                 this.config.source = entry.source;
                 this.config.builtin = entry.builtin;
-                if (this.config.source === 'go2rtc' && this.config.builtin) {
-                    this.config.preview = false; // built-in go2rtc has no HTTP service URL to proxy image previews to
-                }
                 const ClientClass = this.config.source === 'go2rtc' ? Go2RtcClient : WHEPClient;
                 this.client = new ClientClass(this.config, {
                     connectionStateCb: this.connectionStateCb.bind(this),
@@ -176,11 +145,7 @@
                     value: { two_way_audio: this.config.source === 'go2rtc' },
                 }, window.location.origin);
                 this.initialized = true;
-                if (this.config.preview && !this.fullscreen) {
-                    this.playImagePreview();
-                } else {
-                    this.restartStream();
-                }
+                this.restartStream();
             }
 
             getConfig() {
@@ -232,16 +197,7 @@
                     console.warn(`${this.config.resource} unexpected state: ${this.state}`);
                 }
                 const isConnected = this.state === 'connected' || this.state === 'completed';
-                if (this.playingImagePreview) {
-                    this.toggleLoading(false);
-                } else if (!isConnected) {
-                    this.toggleLoading(true);
-                } else {
-                    this.toggleLoading(false);
-                    if (!this.fullscreen) {
-                        this.togglePreview(true);
-                    }
-                }
+                this.toggleLoading(!isConnected);
             }
 
             retryCb(pc) {
@@ -313,115 +269,17 @@
                 if (this.fullscreen) {
                     this.container.classList.add(className);
                     this.toggleMute(fromEvent);
-                    if (this.initialized) {
-                        this.togglePreview(false);
-                    }
                 } else {
                     this.container.classList.remove(className);
                     this.toggleMute(true);
-                    if (this.initialized) {
-                        this.togglePreview(true);
-                    }
                 }
             }
 
             toggleMute(mute) {
                 this.video.muted = mute || false;
-                if (this.initialized && !this.playingImagePreview && !this.video.muted && !this.isPlaying()) {
+                if (this.initialized && !this.video.muted && !this.isPlaying()) {
                     this.play();
                 }
-            }
-
-            togglePreview(play) {
-                if (play) {
-                    if (this.config.preview) {
-                        this.stopStream();
-                        this.playImagePreview();
-                    }
-                } else {
-                    this.stopImagePreview();
-                    if (this.config.preview) {
-                        this.restartStream();
-                    }
-                }
-            }
-
-            setBackgroundPaused(paused) {
-                const wasPaused = this.backgroundPaused;
-                this.backgroundPaused = Boolean(paused);
-                if (wasPaused && !this.backgroundPaused && this.playingImagePreview && !this.fullscreen) {
-                    this.stopImagePreview();
-                    this.playImagePreview();
-                }
-            }
-
-            stopImagePreview() {
-                this.playingImagePreview = false;
-                this.previewGeneration = (this.previewGeneration || 0) + 1;
-                if (this.previewTimer) {
-                    clearTimeout(this.previewTimer);
-                    this.previewTimer = null;
-                }
-                if (this.image) {
-                    this.image.onload = null;
-                    this.image.onerror = null;
-                    this.image.removeAttribute('src');
-                }
-            }
-
-            playImagePreview() {
-                if (this.playingImagePreview) {
-                    return;
-                }
-                this.playingImagePreview = true;
-                const gen = (this.previewGeneration = (this.previewGeneration || 0) + 1);
-                this.toggleLoading(false);
-                this.setState('preview');
-
-                const scheduleNext = (delay) => {
-                    if (!this.playingImagePreview || this.fullscreen || gen !== this.previewGeneration) {
-                        return;
-                    }
-                    if (this.previewTimer) {
-                        clearTimeout(this.previewTimer);
-                    }
-                    this.previewTimer = setTimeout(loadFrame, delay);
-                };
-
-                const loadFrame = async () => {
-                    this.previewTimer = null;
-                    if (!this.playingImagePreview || this.fullscreen || gen !== this.previewGeneration) {
-                        return;
-                    }
-                    if (this.backgroundPaused || document.hidden) {
-                        scheduleNext(this.config.previewInterval || 3000);
-                        return;
-                    }
-                    let access_token = await getAccessToken();
-                    if (!this.playingImagePreview || this.fullscreen || gen !== this.previewGeneration) {
-                        return;
-                    }
-                    if (this.image) {
-                        const done = () => {
-                            if (this.image) {
-                                this.image.onload = null;
-                                this.image.onerror = null;
-                            }
-                            scheduleNext(this.config.previewInterval || 3000);
-                        };
-                        this.image.onload = done;
-                        this.image.onerror = done;
-                        const entryId = encodeURIComponent(this.config.entry_id || 'default');
-                        const imageFile = this.config.image_name
-                            ? encodeURIComponent(this.config.image_name)
-                            : `${encodeURIComponent(this.config.resource)}.jpg`;
-                        this.image.src = `/api/ha-video-source/${entryId}/img/${imageFile}?token=${access_token}&time=${new Date().toISOString()}`;
-                    } else {
-                        scheduleNext(this.config.previewInterval || 3000);
-                    }
-                };
-
-                scheduleNext(0);
             }
 
         };
@@ -441,10 +299,7 @@
                     controls.restartStream();
                 } else if (key === 'two_way_audio') {
                     controls.toggleTwoWayAudio(value || false);
-                } else if (key === 'background_paused') {
-                    controls.setBackgroundPaused(value || false);
                 } else if (key === 'stop') {
-                    controls.stopImagePreview();
                     controls.stopStream();
                 }
             };

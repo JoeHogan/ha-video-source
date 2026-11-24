@@ -248,8 +248,12 @@ class VideoSourceCard extends LitElement {
         return false;
     }
 
+    hasImagePreview() {
+        return typeof this.config?.image_path === 'string' && this.config.image_path.trim().length > 0;
+    }
+
     shouldUseIframe() {
-        return !this.config?.preview || this.fullscreen;
+        return !this.hasImagePreview() || this.fullscreen;
     }
 
     ensureIframe() {
@@ -262,7 +266,7 @@ class VideoSourceCard extends LitElement {
                 this.postMessage(key, this.fullscreen);
                 this.postMessage('mute', this.mute);
             };
-            iframe.src = `/video_source/video.html${this.configToQs({ preview: false })}`;
+            iframe.src = `/video_source/video.html${this.configToQs()}`;
             this.iframe = iframe;
         }
         return this.iframe;
@@ -325,7 +329,7 @@ class VideoSourceCard extends LitElement {
     }
 
     startPreviewLoop() {
-        if (!this.config?.preview || this.fullscreen || this.playingImagePreview || !this.isConnected) {
+        if (!this.hasImagePreview() || this.fullscreen || this.playingImagePreview || !this.isConnected) {
             return;
         }
         this.playingImagePreview = true;
@@ -361,9 +365,8 @@ class VideoSourceCard extends LitElement {
                 return;
             }
             const entryId = encodeURIComponent(this.config.entry_id || 'default');
-            const imageFile = this.config.image_name
-                ? encodeURIComponent(this.config.image_name)
-                : `${encodeURIComponent(this.config.resource)}.jpg`;
+            const cleanImagePath = this.config.image_path.trim().replace(/^\/+/, '');
+            const sep = cleanImagePath.includes('?') ? '&' : '?';
             let settled = false;
             let safetyTimer = null;
             const done = () => {
@@ -379,7 +382,7 @@ class VideoSourceCard extends LitElement {
             safetyTimer = setTimeout(done, 10000);
             this.previewImage.onload = done;
             this.previewImage.onerror = done;
-            this.previewImage.src = `/api/ha-video-source/${entryId}/img/${imageFile}?token=${token}&time=${new Date().toISOString()}`;
+            this.previewImage.src = `/api/ha-video-source/${entryId}/img/${cleanImagePath}${sep}token=${token}&time=${new Date().toISOString()}`;
         };
 
         scheduleNext(0);
@@ -410,7 +413,7 @@ class VideoSourceCard extends LitElement {
                 this.mute = false;
                 this.fullScreenAutoToggled = false;
             }
-            if (this.config?.preview) {
+            if (this.hasImagePreview()) {
                 this.stopPreviewLoop();
                 this.ensureIframe();
             } else {
@@ -429,7 +432,7 @@ class VideoSourceCard extends LitElement {
                 event.show = false;
                 this.dismissedEvents.add(event.entity); // remember user dismissed this event
             });
-            if (this.config?.preview) {
+            if (this.hasImagePreview()) {
                 this.destroyIframe();
                 this.startPreviewLoop();
             } else {
@@ -493,13 +496,11 @@ class VideoSourceCard extends LitElement {
 
     onFullscreenChange = () => {
         const otherFullscreen = activeFullscreenCards.size > 0 && !activeFullscreenCards.has(this);
-        if (this.config?.preview) {
+        if (this.hasImagePreview()) {
             if (!otherFullscreen && !this.fullscreen && this.playingImagePreview) {
                 this.stopPreviewLoop();
                 this.startPreviewLoop();
             }
-        } else {
-            this.postMessage('background_paused', otherFullscreen);
         }
     };
 
@@ -581,10 +582,9 @@ class VideoSourceCard extends LitElement {
         }
     }
 
-    configToQs(overrides = {}) {
-        const tag = new URL(import.meta.url).searchParams.get('hacstag') || '11';
-        const cfg = { ...(this.config || {}), ...overrides };
-        return `?v=${encodeURIComponent(tag)}&config=${btoa(JSON.stringify(cfg))}`;
+    configToQs() {
+        const tag = new URL(import.meta.url).searchParams.get('hacstag') || '12';
+        return `?v=${encodeURIComponent(tag)}&config=${btoa(JSON.stringify(this.config || {}))}`;
     }
 
     setConfig(config) {
@@ -594,6 +594,11 @@ class VideoSourceCard extends LitElement {
         if (config.source !== undefined) {
             console.warn('video-source-card: "source" is no longer a card option. Whether a card uses MediaMTX or go2rtc is now chosen when you set up the integration; use "entry_id" to pick which integration entry the card uses. The option is ignored.');
             const { source, ...rest } = config;
+            config = rest;
+        }
+        if (config.preview !== undefined) {
+            console.warn('video-source-card: "preview" is no longer a card option. Specify "image_path" (e.g. "/img/camera.jpg") to enable image preview mode. The option is ignored.');
+            const { preview, ...rest } = config;
             config = rest;
         }
         if (config.two_way_audio !== undefined && typeof config.two_way_audio !== 'boolean') {

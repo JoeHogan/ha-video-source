@@ -148,7 +148,10 @@ async def async_register_http(hass: HomeAssistant) -> None:
 
         base_url = entry_data[CONF_SERVICE_URL].rstrip("/")
 
-        tail = request.match_info.get("tail", "")
+        tail = request.match_info.get("tail", "").lstrip("/")
+        is_preview_img = tail.startswith("img/")
+        if is_preview_img:
+            tail = tail[len("img/"):].lstrip("/")
         target_url = f"{base_url}/{tail}".rstrip("/")
 
         # Copy query parameters
@@ -183,7 +186,6 @@ async def async_register_http(hass: HomeAssistant) -> None:
                 response_body = await resp.read()
 
                 # Forward most headers except hop-by-hop or CORS-related
-                is_preview_img = tail.startswith("img/")
                 skipped_headers = (
                     _SKIPPED_RESPONSE_HEADERS
                     + ("cache-control", "pragma", "expires", "etag", "last-modified")

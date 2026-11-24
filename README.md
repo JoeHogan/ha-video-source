@@ -81,11 +81,8 @@ Which server a card uses is decided by the integration entry it points to (see `
     - state: the state of the sensor used to determine if an event is happening
     - timeoutSeconds: how long to wait to return the video to normal size, assuming the event is ongoing. This is optional; omitting this keeps the video at full screen until manually closed.
 
-### preview
-    Advanced/Optional: Show preview images to reduce memory. See advanced configuration information. 
-
-### image_name
-    Advanced/Optional: When `preview: true`, overrides the image filename queried under `/img/` (defaults to `<resource>.jpg`). Include the file extension (e.g. `my_camera.png` or `custom_snapshot.jpg`).
+### image_path
+    Advanced/Optional: Path to a preview snapshot image on the configured server (e.g. `/img/driveway_camera.jpg`). When specified, the card shows periodic preview snapshots instead of a live stream until tapped into full screen. See advanced configuration information.
 
 ### two_way_audio
     Optional (default false): show a press-and-hold microphone button in full screen that sends your microphone audio to the camera speaker. Only available when the card's integration entry is go2rtc (not MediaMTX), requires a camera that supports an audio backchannel, and requires Home Assistant to be accessed over HTTPS (browsers block microphone access otherwise). Pressing the button unmutes the video if it is muted; releasing it stops sending audio but does not re-mute.
@@ -108,7 +105,7 @@ Which server a card uses is decided by the integration entry it points to (see `
     entry_id: 01KCXWDR7C4DVVSAHFW7MQGWPT
     resource: driveway_camera
     name: Driveway Camera
-    preview: true
+    image_path: /img/driveway_camera.jpg
     activity:
         - entity: binary_sensor.driveway_primary_zone_person_occupancy
           state: 'on'
@@ -128,14 +125,14 @@ You can configure MediaMTX or go2rtc to take snapshots of each camera at interva
 
 The important part is that requests are made to the same url/port as MediaMTX / go2rtc, but include /img/ in the path. You may use Nginx or similar to properly route requests for /img/ to your image folder while all other paths route though to MediaMTX / go2rtc.
 
-Once configured, you may simply add the 'preview' property:
+Once configured, you may simply add the `image_path` property:
 
 ```
   - type: custom:video-source-card
     entry_id: 01KCXWDR7C4DVVSAHFW7MQGWPT
     resource: driveway_camera
     name: Driveway Camera
-    preview: true
+    image_path: /img/driveway_camera.jpg
 ```
 
 ## Remote Access
