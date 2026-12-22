@@ -266,7 +266,10 @@ class VideoSourceCard extends LitElement {
                 this.postMessage(key, this.fullscreen);
                 this.postMessage('mute', this.mute);
             };
-            iframe.src = `/video_source/video.html${this.configToQs()}`;
+            iframe.src = `/video_source/video.html${this.configToQs({
+                initialFullscreen: this.fullscreen,
+                initialMuted: this.mute,
+            })}`;
             this.iframe = iframe;
         }
         return this.iframe;
@@ -406,13 +409,13 @@ class VideoSourceCard extends LitElement {
         e?.stopPropagation();
         this.fullscreen = this.fullscreen ? false : true;
         const wasAutoToggled = this.fullScreenAutoToggled;
-        const key = (this.fullScreenAutoToggled || (wasAutoToggled && !e) || !e) ? 'autofullscreen' : 'fullscreen';
         if (this.fullscreen) {
             activeFullscreenCards.add(this);
             if (e) {
                 this.mute = false;
                 this.fullScreenAutoToggled = false;
             }
+            const key = (this.fullScreenAutoToggled || !e) ? 'autofullscreen' : 'fullscreen';
             if (this.hasImagePreview()) {
                 this.stopPreviewLoop();
                 this.ensureIframe();
@@ -432,6 +435,7 @@ class VideoSourceCard extends LitElement {
                 event.show = false;
                 this.dismissedEvents.add(event.entity); // remember user dismissed this event
             });
+            const key = (wasAutoToggled && !e) ? 'autofullscreen' : 'fullscreen';
             if (this.hasImagePreview()) {
                 this.destroyIframe();
                 this.startPreviewLoop();
@@ -473,7 +477,15 @@ class VideoSourceCard extends LitElement {
         if (!this.iframe || e.source !== this.iframe.contentWindow || e.origin !== window.location.origin) {
             return;
         }
-        if (e.data?.key === 'capabilities') {
+        if (e.data?.key === 'muted') {
+            // Keep the mute icon in sync with the <video> element's actual muted state
+            // (e.g. if the browser rejects unmuted playback and play() falls back to muted).
+            const muted = e.data.value === true;
+            if (this.fullscreen && this.mute !== muted) {
+                this.mute = muted;
+                this.requestUpdate();
+            }
+        } else if (e.data?.key === 'capabilities') {
             this.twoWayAudioSupported = e.data.value?.two_way_audio === true;
             if (this.config?.two_way_audio === true && !this.twoWayAudioSupported) {
                 console.warn('video-source-card: "two_way_audio" is only supported by go2rtc integrations and will be ignored for this card.');
@@ -582,9 +594,10 @@ class VideoSourceCard extends LitElement {
         }
     }
 
-    configToQs() {
-        const tag = new URL(import.meta.url).searchParams.get('hacstag') || '12';
-        return `?v=${encodeURIComponent(tag)}&config=${btoa(JSON.stringify(this.config || {}))}`;
+    configToQs(overrides = {}) {
+        const tag = new URL(import.meta.url).searchParams.get('hacstag') || '13';
+        const cfg = { ...(this.config || {}), ...overrides };
+        return `?v=${encodeURIComponent(tag)}&config=${btoa(JSON.stringify(cfg))}`;
     }
 
     setConfig(config) {

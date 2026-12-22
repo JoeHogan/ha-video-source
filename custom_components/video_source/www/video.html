@@ -68,17 +68,22 @@
         class VideoControls {
             constructor() {
                 this.loading = true;
-                this.fullscreen = false;
                 this.initialized = false;
                 this.config = this.getConfig();
+                this.fullscreen = Boolean(this.config.initialFullscreen);
                 this.container = document.getElementById('body');
                 this.container.classList.add(this.config.orientation || 'horizontal');
+                if (this.fullscreen) {
+                    this.container.classList.add('fullscreen');
+                }
                 this.video = document.createElement("video");
                 this.video.setAttribute("id", "video");
                 this.video.controls = false;
-                this.video.muted = true;
+                this.video.muted = this.config.initialMuted !== undefined ? Boolean(this.config.initialMuted) : true;
                 this.video.autoplay = true;
                 this.video.playsInline = true;
+                this.lastReportedMuted = this.video.muted;
+                this.video.addEventListener('volumechange', () => this.reportMuted());
                 this.video.onpause = () => {
                     if (this.video?.srcObject) {
                         this.play();
@@ -86,6 +91,15 @@
                 };
                 document.body.appendChild(this.video);
                 this.init();
+            }
+
+            reportMuted() {
+                const muted = this.video.muted;
+                if (muted === this.lastReportedMuted) {
+                    return;
+                }
+                this.lastReportedMuted = muted;
+                window.parent?.postMessage({ key: 'muted', value: muted }, window.location.origin);
             }
 
             // Asks the backend which kind of source (MediaMTX / go2rtc) the integration entry
@@ -154,17 +168,26 @@
             }
 
             play() {
+                if (!this.video || !this.video.srcObject) {
+                    return Promise.resolve();
+                }
                 if (this.isPlaying()) {
                     return Promise.resolve();
                 }
                 if (!this.startingToPlay) {
                     this.startingToPlay = this.video.play()
+                        .then(() => {
+                            this.reportMuted();
+                        })
                         .catch((err) => {
                             console.log(`Error playing: ${err}`);
-                            // If unmuted playback is blocked by browser policy, fall back to muted autoplay
-                            if (!this.video.muted) {
+                            // Only fall back to muted playback when the browser rejects unmuted
+                            // autoplay (NotAllowedError), not on AbortError / NotSupportedError
+                            // while the stream is still loading.
+                            if (err?.name === 'NotAllowedError' && !this.video.muted) {
                                 console.log("Retrying playback muted...");
                                 this.video.muted = true;
+                                this.reportMuted();
                                 return this.video.play().catch(e => console.log(`Error playing muted fallback: ${e}`));
                             }
                         })
@@ -277,7 +300,8 @@
 
             toggleMute(mute) {
                 this.video.muted = mute || false;
-                if (this.initialized && !this.video.muted && !this.isPlaying()) {
+                this.reportMuted();
+                if (this.initialized && !this.video.muted && this.video.srcObject && !this.isPlaying()) {
                     this.play();
                 }
             }
