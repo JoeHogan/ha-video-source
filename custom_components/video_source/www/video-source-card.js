@@ -725,6 +725,12 @@ class VideoSourceCard extends LitElement {
         }
         .webrtc-video.fullscreen .webrtc-video-controls {
             display: block;
+            top: 10px;
+            top: calc(env(safe-area-inset-top, 0px) + 10px);
+            top: calc(max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px), var(--app-safe-area-inset-top, 0px)) + 10px);
+            right: 0;
+            right: env(safe-area-inset-right, 0px);
+            right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
         }
         .webrtc-video-controls button {
             width: 50px;
@@ -758,6 +764,11 @@ class VideoSourceCard extends LitElement {
             padding: 10px 20px;
             z-index: 1;
         }
+        .webrtc-video.fullscreen .webrtc-video-name {
+            padding-bottom: 10px;
+            padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+            padding-bottom: calc(10px + max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px), var(--app-safe-area-inset-bottom, 0px)));
+        }
         .activities {
             position: absolute;
             top: 0;
@@ -765,6 +776,14 @@ class VideoSourceCard extends LitElement {
             padding: 10px;
             z-index: 1;
             display: none;
+        }
+        .webrtc-video.fullscreen .activities {
+            top: 10px;
+            top: calc(env(safe-area-inset-top, 0px) + 10px);
+            top: calc(max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px), var(--app-safe-area-inset-top, 0px)) + 10px);
+            left: 0;
+            left: env(safe-area-inset-left, 0px);
+            left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
         }
         .webrtc-video.activity .activities {
             display: block;
